@@ -1,0 +1,66 @@
+
+name: Todo App CI/CD
+
+on:
+  push:
+    branches:
+      - dev
+      - main
+      - staging
+
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-publish:
+    name: Build and Publish Docker Images
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Download the repository code
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Convert the GitHub owner/repository to lowercase
+      - name: Prepare image names
+        id: vars
+        run: |
+          echo "repo_lc=${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      # 3. Set up Docker Buildx
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # 4. Authenticate with GitHub Container Registry
+      - name: Login to GHCR
+        if: github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 5. Build the backend image
+      - name: Build and publish backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: ${{ github.event_name == 'push' }}
+          tags: ghcr.io/${{ steps.vars.outputs.repo_lc }}-backend:${{ github.ref_name }}
+
+      # 6. Build the frontend image
+      - name: Build and publish frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          push: ${{ github.event_name == 'push' }}
+          build-args: |
+            REACT_APP_API_URL=${{ vars.REACT_APP_API_URL }}
+          tags: ghcr.io/${{ steps.vars.outputs.repo_lc }}-frontend:${{ github.ref_name }}
